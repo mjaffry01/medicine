@@ -12,6 +12,7 @@ import 'clinic/rules.dart';
 import 'clinic/search.dart';
 import 'fda.dart';
 import 'others.dart';
+import 'symptoms.dart';
 
 const elastic = 'http://127.0.0.1:9200',
     namesIndex = 'medicine-names',
@@ -66,13 +67,19 @@ List<String> medicinesIn(String sheet) {
 
 List<String> names = const [], plains = const [];
 List<bool> mixed = const [];
-Set<String> _known = const {};
+Set<String> _known = const {}, _ingredientWords = const {};
 
 void useNames(List<String> list) {
   names = list;
   plains = [for (final n in list) plainName(n)];
   mixed = [for (final n in list) RegExp(r' and |[+,&]', caseSensitive: false).hasMatch(n)];
   _known = list.toSet();
+  _ingredientWords = {
+    for (final n in list)
+      for (final i in ingredientsOf(n).keys)
+        for (final w in i.split(RegExp('[^a-z]+')))
+          if (w.length > 3) w,
+  };
 }
 
 var _updating = false;
@@ -120,7 +127,7 @@ List<String> appSearch(String query) {
 }
 
 Future<void> load() async {
-  for (final i in [namesIndex, guidesIndex]) {
+  for (final i in [namesIndex, guidesIndex, usesIndex]) {
     await ask('DELETE', i, null, 404);
   }
   const one = {'number_of_shards': 1, 'number_of_replicas': 0};
@@ -164,6 +171,17 @@ Future<void> load() async {
     }, 400);
   }
   final lines = StringBuffer();
+  await ask('PUT', usesIndex, {'settings': one, 'mappings': usesMapping});
+  final uses = usesFor(names);
+  for (final (i, u) in uses.indexed) {
+    lines
+      ..writeln(
+        jsonEncode({
+          'index': {'_index': usesIndex, '_id': '$i'},
+        }),
+      )
+      ..writeln(jsonEncode(u));
+  }
   final everyday = [
     for (final MapEntry(:key, :value) in everydayWords.entries)
       (key, RegExp('\\b(${value.map((v) => RegExp.escape(plainName(v))).join('|')})')),
@@ -229,7 +247,7 @@ Future<void> load() async {
   }
   final done = await ask('POST', '_bulk?refresh=true', lines.toString());
   if (done['errors'] == true) throw 'Some entries were not loaded.';
-  print('Loaded ${names.length} medicines and ${drugGuides.length} guides.');
+  print('Loaded ${names.length} medicines, ${drugGuides.length} guides and ${uses.length} uses.');
 }
 
 const _illness = {'bp': 'High BP', 'epilep': 'Epilepsy', 'diabet': 'Diabetes'};
@@ -369,6 +387,45 @@ Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int s
   );
 }
 
+/// The medicines that are for the problem that was typed. Nothing when a medicine's name was typed instead.
+/// [named]: a medicine with exactly that name was found, so a symptom with a similar spelling is not looked for.
+Future<Map<String, dynamic>?> symptomSearch(String query, bool named) async {
+  Future<Map<String, dynamic>?> look(String query, String? meant) async {
+    final (:said, :other) = problemsIn(query);
+    // "Metformin" is also in the uses of the medicines it is given with.
+    if (said.isEmpty && other.isEmpty || other.any((w) => w.length > 3 && _ingredientWords.any((i) => i.startsWith(w))))
+      return null;
+    final all = [
+      ...said,
+      for (final w in other) [w],
+    ];
+    for (final whole in [true, if (said.length > 1) false]) {
+      final a = (await ask('POST', '$usesIndex/_search', usesQuery(whole ? all : said, all: whole)))['aggregations'];
+      final found = a['medicines']['buckets'] as List;
+      if (found.isEmpty) continue;
+      return {
+        'total': a['count']['value'],
+        'all': whole,
+        'meant': meant,
+        'hits': [
+          for (final b in found)
+            if (b['top']['hits']['hits'][0] case final h)
+              {
+                for (final f in ['name', 'same', 'guide', 'made', 'date', 'url', 'limited']) f: h['_source'][f],
+                'use': (h['highlight']?['use'] as List?)?.first ?? h['_source']['use'],
+              },
+        ],
+      };
+    }
+    return null;
+  }
+
+  final found = await look(query, null);
+  if (found != null || named) return found;
+  final right = spelled(query);
+  return right == null ? null : look(right, right);
+}
+
 Future<List<Map<String, dynamic>>> guideSearch(String query) async {
   if (query.trim().length < 3) return const [];
   final a = await ask('POST', '$guidesIndex/_search', {
@@ -463,11 +520,13 @@ Future<void> serve() async {
         out.headers.contentType = ContentType.html;
         out.write(File('${here.path}/page.html').readAsStringSync());
       } else if (r.uri.path == '/search') {
-        final found = await elasticSearch(r.uri.queryParameters['q'] ?? '', 40);
+        final q = r.uri.queryParameters['q'] ?? '', found = await elasticSearch(q, 40);
+        final uses = await symptomSearch(q, found.hits.any((h) => !h.guess));
         out.headers.contentType = ContentType.json;
         out.write(
           jsonEncode({
             'total': found.total,
+            'uses': uses,
             'hits': [
               for (final h in found.hits) {'name': h.name, 'guess': h.guess},
             ],

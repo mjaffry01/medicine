@@ -3,7 +3,9 @@
 1. The medicine names are in one private Google Sheet. Edit them only there, then press "Update list" on the page, in the
    browser that is signed in to Google. It downloads the sheet, so the sheet is not shared and no program gets access to the account.
    `medicine-list/` holds its id (`google_sheet_id.txt`) and the copies made from it, `Medicines.xlsx` and `Medicines.sqlite`.
-2. A local Elasticsearch finds a medicine by name, misspelled name or everyday problem.
+2. A local Elasticsearch finds a medicine by name, misspelled name or symptom. A symptom is looked for in what CDSCO approved each
+   medicine for, and in the clinic app's guides, never in side effects. Banned medicines are left out. `symptoms.dart` holds the
+   everyday words, such as "loose motion".
 3. Clicking a medicine asks openFDA what it does, and shows the label's own words. Answers are kept for 30 days.
 4. "Compare" beside a result adds it to a side-by-side view, up to three medicines.
 
@@ -13,6 +15,7 @@ From this folder:
 
     powershell -ExecutionPolicy Bypass -File start.ps1            # then open http://127.0.0.1:8200
     powershell -ExecutionPolicy Bypass -File start.ps1 -Compare   # measure the search against the clinic app's
+    dart check_symptoms.dart                                      # with the page open: right and wrong medicines for a symptom
     dart check_fda.dart                                           # see how common medicines match openFDA
 
 It needs Windows, Python with openpyxl, the Dart that comes with Flutter in `%USERPROFILE%\develop\flutter`, and

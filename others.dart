@@ -47,9 +47,15 @@ final _given = RegExp(
 );
 String plainIngredient(String i) => i.replaceAll(_given, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
-/// Lines that are wrong in CDSCO's own list. It prints a herpes medicine's use beside stanozolol, an anabolic steroid (no. 160, 1987).
+/// Lines that are wrong in CDSCO's own lists: the start of the medicine's name, and a word of the use beside it.
+const _wrong = {
+  // An anabolic steroid with a herpes medicine's use (no. 160, 1987).
+  'stanozolol': 'herpes',
+  // A cancer medicine with the use of medroxyprogesterone, two lines below it (no. 60, 2014).
+  'paclitaxel': 'endometriosis',
+};
 bool _wrongInTheList(String name, String use) =>
-    name.toLowerCase().startsWith('stanozolol') && use.toLowerCase().contains('herpes');
+    _wrong.entries.any((w) => name.toLowerCase().startsWith(w.key) && use.toLowerCase().contains(w.value));
 
 /// Approvals of exactly [wanted], the newest first. At most four, since one medicine can have many strengths.
 List<Map<String, String>> approvalsOf(Set<String> wanted, String form) {
