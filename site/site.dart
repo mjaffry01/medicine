@@ -11,6 +11,7 @@ import '../fda.dart';
 import '../names.dart';
 import '../others.dart' show wikipedia;
 import '../sentence.dart' show asksAboutHarm;
+import '../spelling.dart';
 import '../symptoms.dart';
 
 @JS('site')
@@ -32,6 +33,7 @@ void main() {
 }
 
 NameSearch _names = NameSearch(const []);
+SpellCheck _spelling = SpellCheck(const [], const {});
 ByIngredients _list = ByIngredients(const []);
 
 /// The list's medicines by the name an American label would have, to find them from a label.
@@ -39,6 +41,7 @@ final _byLabel = <String, List<String>>{};
 
 void useNames(List<String> names) {
   _names = NameSearch(names);
+  _spelling = SpellCheck(names, _names.ingredients);
   _list = ByIngredients(names);
   _byLabel.clear();
   _looked.clear();
@@ -90,10 +93,12 @@ List<String> medicinesIn(String csv) {
   }.toList();
 }
 
-Map<String, dynamic> search(String query) {
+Map<String, dynamic> search(String typed) {
+  final spelling = _spelling.check(typed), query = spelling.fixed;
   final found = _names.find(query, 40);
   return {
     'total': found.total,
+    'spelling': spellingShown(spelling),
     // A known problem is looked up without a press of the button.
     'problem': !asksAboutHarm(query) && problemsIn(query).said.isNotEmpty,
     'hits': [
@@ -178,12 +183,10 @@ Future<Map<String, dynamic>> symptomSearch(String query) async {
     return sure.isEmpty ? null : {'total': sure.length, 'more': keys.length > 20, 'all': whole, 'meant': meant, 'hits': sure};
   }
 
-  for (final q in [query, ?spelled(query)]) {
-    for (final (groups, whole, shown, left) in waysToLook(q, _names.ingredients)) {
-      final key = '$whole $groups';
-      final found = _looked[key] ??= await look(groups, whole, null) ?? const {};
-      if (found.isNotEmpty) return {...found, 'meant': q == query ? shown : q, 'left': left};
-    }
+  final q = _spelling.check(query).fixed;
+  for (final (groups, whole, shown, left) in waysToLook(q, _names.ingredients)) {
+    final found = _looked['$whole $groups'] ??= await look(groups, whole, null) ?? const {};
+    if (found.isNotEmpty) return {...found, 'meant': shown, 'left': left};
   }
   return {'total': 0, 'hits': const []};
 }

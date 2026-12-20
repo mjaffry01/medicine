@@ -49,6 +49,13 @@ const _checks = {
   'side effects of telmisartan': null,
   'which medicine causes dizziness': null,
   'I want to know about paracetamol 500': null,
+  // Misspelled.
+  'loos motion': ('loperamide', 'lactitol'),
+  'high blood presure': ('amlodipine', 'iron folic'),
+  'her sugur is low': ('glucagon', 'metformin'),
+  'pateint has hedache and feaver': ('paracetamol', ''),
+  'hypotention': ('', 'amlodipine telmisartan'),
+  'hypetension': null,
   // Names, not symptoms.
   'metformin': null,
   'telmisartn': null,

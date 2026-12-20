@@ -5,7 +5,6 @@ import 'clinic/models.dart';
 import 'clinic/regulatory.dart';
 import 'clinic/rules.dart';
 import 'fda.dart' show routesFor;
-import 'names.dart' show lettersApart;
 import 'others.dart';
 import 'sentence.dart';
 
@@ -17,11 +16,11 @@ final _said = <(RegExp, List<String>)>[
   for (final (words, means) in const [
     (r'(pulmonary|lung) (arterial )?hypertension', ['pulmonaryhypertension']),
     (r'glaucoma|(high )?eye pressure|ocular hypertension', ['glaucoma', 'eyehypertension', 'intraocular pressure']),
-    (r'low (blood )?sugar|hypogly[ca]+emia', ['lowsugar', 'hypoglycemia', 'hypoglycaemia']),
+    (r'low (blood )?sugar|hypogly[ca]+emi[ac]', ['lowsugar', 'hypoglycemia', 'hypoglycaemia']),
     (r'low (bp|blood pressure)|hypotension', ['hypotension']),
     (r'high (bp|blood pressure)|bp|blood pressure|hypertension', ['hypertension', 'hypertensive', 'blood pressure', 'lowers bp']),
     (
-      r'(high )?(blood )?sugar|diabetes|diabetic',
+      r'(high )?(blood )?sugar|hypergly[ca]+emia|diabetes|diabetic',
       [
         'diabetes',
         'glycemic control',
@@ -179,34 +178,6 @@ List<(List<List<String>>, bool whole, String? understood, List<String> left)> wa
     if (said.isNotEmpty && rest.isNotEmpty) (said, true, typed.join(', '), [...rest, ...about]),
     if (said.length > 1) (said, false, typed.join(', '), [...rest, ...about]),
   ];
-}
-
-/// Everyday words that are often misspelled, for [spelled].
-const _spellings = [
-  'vertigo', 'dizziness', 'giddiness', 'vomiting', 'nausea', 'itching', 'acidity', 'heartburn', 'bloating', 'flatulence', //
-  'indigestion', 'constipation', 'diarrhoea', 'diarrhea', 'asthma', 'wheezing', 'phlegm', 'cough', 'allergy', 'hives', 'migraine',
-  'headache', 'arthritis', 'angina', 'insomnia', 'anxiety', 'depression', 'seizure', 'epilepsy', 'worms', 'fungal', 'pimples',
-  'anaemia', 'anemia', 'osteoporosis', 'swelling', 'fever', 'diabetes', 'hypertension', 'cholesterol', 'toothache', 'motion',
-  'stomach', 'burning', 'glaucoma', 'piles', 'malaria', 'tuberculosis', 'psoriasis', 'eczema', 'pneumonia', //
-];
-
-/// [query] with misspelled symptoms put right, or null when there is nothing to put right.
-String? spelled(String query) {
-  var changed = false;
-  final words = [
-    for (final w in query.toLowerCase().split(RegExp('[^a-z0-9]+')))
-      if (w.length < 5 || _spellings.contains(w))
-        w
-      else if (_spellings.where((x) => x[0] == w[0] && lettersApart(w, x) <= (w.length > 8 ? 2 : 1)).firstOrNull
-          case final right?)
-        () {
-          changed = true;
-          return right;
-        }()
-      else
-        w,
-  ];
-  return changed ? words.join(' ') : null;
 }
 
 /// The use without what would be found by mistake: other things that contain a symptom's word, illnesses the patient also

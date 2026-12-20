@@ -14,6 +14,7 @@ import 'fda.dart';
 import 'names.dart';
 import 'others.dart';
 import 'sentence.dart';
+import 'spelling.dart';
 import 'symptoms.dart';
 
 const elastic = 'http://127.0.0.1:9200',
@@ -77,7 +78,10 @@ void useNames(List<String> list) {
   mixed = [for (final n in list) isMixed(n)];
   _known = list.toSet();
   _ingredientWords = ingredientWords(list);
+  _spelling = SpellCheck(list, _ingredientWords);
 }
+
+SpellCheck _spelling = SpellCheck(const [], const {});
 
 var _updating = false;
 
@@ -279,7 +283,7 @@ Map<String, dynamic> _word(String w) {
         // The app's everyday words are whole up to 3 letters, and beginnings of words from 4.
         tier('everyday', 11, {
           'terms': {
-            'everyday': [w, for (var n = 4; n < w.length; n++) w.substring(0, n)],
+            'everyday': [w, '${w}s', for (var n = 4; n < w.length; n++) w.substring(0, n)],
           },
         }),
         tier('name', 10, {
@@ -396,9 +400,8 @@ Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int s
 }
 
 /// The medicines that are for the problem that was typed. Nothing when a medicine's name was typed instead.
-/// [named]: a medicine with exactly that name was found, so a symptom with a similar spelling is not looked for.
-Future<Map<String, dynamic>?> symptomSearch(String query, bool named) async {
-  Future<Map<String, dynamic>?> look(String query, String? meant) async {
+Future<Map<String, dynamic>?> symptomSearch(String query) async {
+  Future<Map<String, dynamic>?> look(String query) async {
     for (final (groups, whole, shown, left) in waysToLook(query, _ingredientWords)) {
       final a = (await ask('POST', '$usesIndex/_search', usesQuery(groups, all: whole)))['aggregations'];
       final found = a['medicines']['buckets'] as List;
@@ -406,7 +409,7 @@ Future<Map<String, dynamic>?> symptomSearch(String query, bool named) async {
       return {
         'total': a['count']['value'],
         'all': whole,
-        'meant': meant ?? shown,
+        'meant': shown,
         'left': left,
         'hits': [
           for (final b in found)
@@ -421,10 +424,7 @@ Future<Map<String, dynamic>?> symptomSearch(String query, bool named) async {
     return null;
   }
 
-  final found = await look(query, null);
-  if (found != null || named) return found;
-  final right = spelled(query);
-  return right == null ? null : look(right, right);
+  return look(query);
 }
 
 Future<List<Map<String, dynamic>>> guideSearch(String query) async {
@@ -521,13 +521,16 @@ Future<void> serve() async {
         out.headers.contentType = ContentType.html;
         out.write(File('${here.path}/page.html').readAsStringSync());
       } else if (r.uri.path == '/search') {
-        final q = r.uri.queryParameters['q'] ?? '', found = await elasticSearch(q, 40);
-        final uses = await symptomSearch(q, found.hits.any((h) => !h.guess));
+        final spelling = _spelling.check(r.uri.queryParameters['q'] ?? ''),
+            q = spelling.fixed,
+            found = await elasticSearch(q, 40);
+        final uses = spelling.ask.isNotEmpty && problemsIn(q).said.isEmpty ? null : await symptomSearch(q);
         out.headers.contentType = ContentType.json;
         out.write(
           jsonEncode({
             'total': found.total,
             'uses': uses,
+            'spelling': spellingShown(spelling),
             'hits': [
               for (final h in found.hits) {'name': h.name, 'guess': h.guess},
             ],

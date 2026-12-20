@@ -81,7 +81,7 @@ class NameSearch {
     final letters = !RegExp(r'\d').hasMatch(w), near = letters && w.length >= 5;
     _everyday.forEach((k, at) {
       // Everyday words are whole up to 3 letters, and beginnings of words from 4.
-      if (k == w || k.length > 3 && w.startsWith(k)) {
+      if (k == w || k == '${w}s' || k.length > 3 && w.startsWith(k)) {
         add(at, 11, false);
       } else if (near && k[0] == w[0] && lettersApart(w, k) <= 1) {
         add(at, 2, true);
