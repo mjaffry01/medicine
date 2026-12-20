@@ -1,6 +1,8 @@
 
 const $=i=>document.getElementById(i),el=(t,x,c)=>{const n=document.createElement(t);if(x)n.textContent=x;if(c)n.className=c;return n}
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s
+// Foods in the list, such as Janaushadhi Protein Bar. Only the name is known.
+const isFood=n=>/\b(protein (powder|bar)|women protein|whey|malt based|ragi|energy drink|immunity bar|janani|poshan|(cereal|milk) based|food products?|foods|sweetener|stevia|glucose powder|nutrition(al)? (powder|drink|bar))\b/i.test(n)&&!/injection|infusion|syrup|capsule/i.test(n)
 const nice=s=>s===s.toUpperCase()?cap(s.toLowerCase()):s
 // On the public page, site.js answers in the browser instead of the program on this computer.
 const get=async p=>{const a=await fetch(p);if(!a.ok)throw 0;return a.json()}
@@ -61,7 +63,8 @@ async function open(name,b){const me=++opened,box=$('info');document.querySelect
     const india=(title,list)=>{if(!list.length)return;const d=el('div','','box');d.append(el('h3',title));for(const a of list){const p=el('p');p.append(el('b',cap(a.use)),el('br'),a.name+(a.date?', '+a.date:'')+'. ');const l=el('a','Source');l.href=a.url;l.target='_blank';l.rel='noreferrer';p.append(l);d.append(p)}
       d.append(el('p','From the lists of CDSCO, India’s drug regulator. This is the use it was approved for on that date; a later change or ban may not show here, and the lists contain some mistakes.','small'));out.push(d)}
     india('Approved in India for',r.india);india('Approved in India for, each ingredient alone',r.indiaParts)
-    if(r.missing.length)out.push(note('openFDA has no label for '+r.missing.join(', ')+'. It covers medicines sold in the United States, and some Indian medicines are not sold there.'+(r.wikipedia.length||r.india.length||r.indiaParts.length?'':' The other sources had nothing either. Look it up in another reference.')))
+    if(r.missing.length&&isFood(r.name))out.push(note('By its name, this looks like a food or nutrition product, not a medicine. openFDA’s medicine labels do not cover it. Check the pack for what is in it, how much to take and who should not take it.'))
+    else if(r.missing.length)out.push(note('openFDA has no label for '+r.missing.join(', ')+'. It covers medicines sold in the United States, and some Indian medicines are not sold there.'+(r.wikipedia.length||r.india.length||r.indiaParts.length?'':' The other sources had nothing either. Look it up in another reference.')))
     if(r.apart&&r.labels.length)out.push(note(apartNote))
     r.labels.forEach((l,i)=>{out.push(el('h2',nice(l.generic)))
       out.push(el('p','United States label'+(l.brand&&l.brand.toLowerCase()!==l.generic.toLowerCase()?' of '+l.brand:'')+(l.maker?', '+l.maker:'')+(l.route?'. Given: '+l.route:'')+(l.date?'. Dated '+l.date:'')+'.','small'))
