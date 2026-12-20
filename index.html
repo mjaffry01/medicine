@@ -40,6 +40,7 @@ a{color:#0f548c}
 <h1>Medicine</h1>
 <div id="add" class="box" hidden><h2>Add the medicine list</h2>
 <p>The list is in a Google Sheet that is shared with you personally. This page does not hold it.</p>
+
 <ol><li><label for="link">Paste the link of the Google Sheet</label><input id="link" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></li>
 <li><button type="button" class="all" id="get" disabled>Download the list</button> <span class="small">You have to be signed in to the Google account it was shared with.</span></li>
 <li><label for="file">Choose the file that was downloaded, named “Medicines…” and ending in .csv</label><input id="file" type="file" accept=".csv,text/csv"></li></ol>
@@ -47,7 +48,7 @@ a{color:#0f548c}
 <p class="small">The list stays in this browser and is not sent anywhere. On a shared computer, press “Remove list” when you are done. Please do not pass it on: the names may only be shared within India.</p></div>
 <div id="find" hidden>
 <label for="q">Search a medicine or a symptom, then click a medicine</label>
-<input id="q" autocomplete="off" autofocus placeholder="Such as: telmisartan, vertigo, loose motion">
+<input id="q" autocomplete="off" autofocus placeholder="Such as: telmisartan, loose motion, or a sentence">
 <p class="small" id="list" hidden><span id="total"></span> medicines in your list. <button type="button" class="more" id="update">Update list</button> <button type="button" class="more" id="remove">Remove list</button> <span id="updated" role="status"></span></p>
 <div id="tray" role="group" aria-label="Medicines to compare" hidden></div>
 <div id="side"></div>

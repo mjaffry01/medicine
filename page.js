@@ -12,14 +12,14 @@ function show(q,r,u){
     const row=(name,extra)=>{const li=el('li'),b=el('button',name);b.type='button';if(extra)b.append(extra);b.onclick=()=>open(name,b)
       const c=el('button','','pick');c.type='button';c.dataset.name=name;c.onclick=()=>pick(name);li.append(b,c);rows.push(li)}
     if(u&&!u.hits.length)head('Nothing found for this symptom','In openFDA’s labels, for the medicines in your list. Try another word for it.')
-    else if(u){head('For this symptom',(u.meant?'Showing “'+u.meant+'”. ':'')+(u.all?'':'No one medicine is for all of it, so these are for some of it. ')+'To look up, not to choose a treatment.')
+    else if(u){head('For this symptom',(u.meant?'Showing “'+u.meant+'”. ':'')+((u.left||[]).includes('allergy to a medicine')?'The allergy was not checked: one of these may be what the patient is allergic to. ':'')+(x=>x.length?'Not looked at: '+x.join(', ')+'. ':'')((u.left||[]).filter(x=>x!=='allergy to a medicine'))+(u.all?'':'No one medicine is for all of it, so these are for some of it. ')+'To look up, not to choose a treatment.')
       for(const h of u.hits){const w=el('span','','why');h.use.split(/[\u0001\u0002]/).forEach((t,i)=>w.append(i%2?el('mark',t):t))
         w.append(el('i',(h.guide?'From the app’s draft guide':window.site?'United States label, '+nice(h.made):'Approved in India'+(h.date?', '+h.date:''))+(h.same>1?'. '+(h.same-1)+' more in your list':'')));if(h.limited)w.append(el('span','Restricted in India. Open it to see how.','guess'));row(h.name,w)}
       if(u.more)head('','Only the most common ones were looked up.')}
     if(u&&r.hits.length)head('Names that match')
     for(const h of r.hits)row(h.name,h.guess?el('span','Similar spelling. Check this is the one you mean.','guess'):null)
     if(window.site&&!u&&q.length>2){const li=el('li'),b=el('button','Look for “'+q+'” as a symptom','more sym');b.type='button';b.onclick=()=>symptom(q,r);li.append(b);rows.unshift(li)}
-    $('count').textContent=u&&u.hits.length?u.total+' for this symptom'+(u.total>u.hits.length?', first '+u.hits.length+' shown':''):r.total?r.total+' found'+(r.total>r.hits.length?', first '+r.hits.length+' shown':''):'Nothing found. Try another spelling, or one word for the symptom.'
+    $('count').textContent=u&&u.hits.length?u.total+' for this symptom'+(u.total>u.hits.length?', first '+u.hits.length+' shown':''):r.total?r.total+' found'+(r.total>r.hits.length?', first '+r.hits.length+' shown':''):'Nothing found. Try another spelling, or only the medicine or the symptom.'
     $('hits').scrollTop=0;$('hits').replaceChildren(...rows);tray()
 }
 async function symptom(q,r){const me=++turn;clearTimeout(wait);$('count').textContent='Looking in openFDA. This can take some seconds…'
@@ -28,7 +28,7 @@ async function search(){const q=$('q').value.trim(),me=++turn
   closeSide()
   if(q.length<3){$('hits').replaceChildren();$('count').textContent='';return}
   try{const r=await ask.search(q);if(me!==turn)return
-    show(q,r,r.uses)
+    show(q,r,r.uses);if(r.problem){$('count').textContent+='. Looking it up as a symptom…';wait=setTimeout(()=>symptom(q,r),1000)}
   }catch{if(me===turn)$('count').textContent='The search did not answer. Check that it is still running.'}}
 function block(b){if(b.h)return el('h4',b.h);if(b.p)return el('p',b.p);if(b.li){const u=el('ul');u.append(el('li',b.li));return u}
   const w=el('div','','wide'),t=el('table');w.tabIndex=0;b.table.forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th',c)));t.append(tr)});w.append(t);return w}
@@ -122,10 +122,12 @@ $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;$('added').
   let names=[];try{if(f.size<2e7)names=JSON.parse(site.read(await f.text()))}catch{}
   $('file').value=''
   if(!names.length){$('added').textContent=/\.xlsx?$/i.test(f.name)?'That is an Excel file. Use “Download the list” above, which gives a .csv file.':'That file has no column called Medicine.';return}
-  let kept=true;try{localStorage.setItem(keep,JSON.stringify(names))}catch{kept=false}
+  add(names)}
+function add(names){let kept=true;try{localStorage.setItem(keep,JSON.stringify(names))}catch{kept=false}
   $('added').textContent='';ready(names);if(!kept)$('updated').textContent='This browser could not keep the list, so it has to be added again next time.'}
-function change(){$('add').hidden=false;$('add').scrollIntoView()}
+
+function change(){$('add').hidden=false;if(window.prepare)prepare();$('add').scrollIntoView()}
 $('update').textContent='Update list';$('update').onclick=change
-$('remove').onclick=()=>{localStorage.removeItem(keep);location.reload()}
+$('remove').onclick=()=>{localStorage.removeItem(keep);localStorage.removeItem('medicine-sheet');location.reload()}
 {let names=[];try{names=JSON.parse(localStorage.getItem(keep))||[]}catch{}
-if(names.length)ready(names);else{$('find').hidden=true;$('add').hidden=false}}
+if(names.length)ready(names);else{$('find').hidden=true;$('add').hidden=false;if(window.prepare)prepare()}}
