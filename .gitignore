@@ -1,0 +1,15 @@
+# The medicine list may only be shared within India, and CDSCO's lists only with its permission.
+medicine-list
+list-folder.txt
+*.xlsx
+*.xls
+*.csv
+*.sqlite
+cdsco.json
+google_sheet_id.txt
+password.txt
+.env
+__pycache__/
+.dart_tool/
+.idea/
+.vscode/
