@@ -23,18 +23,36 @@ def swap(a, b):
 script = re.search(r'<script>(.*)</script>', page, re.S)[1]
 start = script.index('async function count(){')
 end = script.index('count()\n', start) + len('count()\n')
-(out / 'page.js').write_text(script[:start] + script[end:] + (here / 'site/list.js').read_text('utf8'), 'utf8')
 page = page.replace('<script>' + script + '</script>', '<script src="site.js"></script><script src="page.js"></script>')
-# The page may only talk to these two sites, so the list cannot be sent anywhere else.
-swap('<title>', '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'unsafe-inline\'; '
-     'connect-src https://api.fda.gov https://en.wikipedia.org; base-uri \'none\'; form-action \'none\'">'
-     '<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>')
-swap('<div id="find">', (here / 'site/list.html').read_text('utf8') + '<div id="find" hidden>')
+# The page may only talk to these sites, so the list cannot be sent anywhere else.
+# Sign in with Google is there once site/google.json has {"client_id": …, "api_key": …}. Both are made to be seen in a page.
+signs = here / 'site/google.json'
+listing, form = (here / 'site/list.js').read_text('utf8'), (here / 'site/list.html').read_text('utf8')
+scripts = frames = calls = ''
+referrer = 'no-referrer'
+if signs.exists():
+    key = json.loads(signs.read_text('utf8'))
+    assert re.fullmatch(r'\d+-\w+\.apps\.googleusercontent\.com', key['client_id']) and re.fullmatch(r'[\w-]{30,60}', key['api_key'])
+    google = (here / 'site/google.js').read_text('utf8').replace('CLIENT_ID', key['client_id']).replace('API_KEY', key['api_key'])
+    listing = listing.replace('/*google*/', google)
+    form = re.sub('<!--/?google-->', '', form)
+    scripts = ' https://accounts.google.com/gsi/client https://apis.google.com'
+    frames = 'frame-src https://accounts.google.com/gsi/ https://docs.google.com; '
+    calls = ' https://sheets.googleapis.com https://accounts.google.com/gsi/'
+    referrer = 'strict-origin'  # Google checks which page uses the key.
+else:
+    listing = listing.replace('/*google*/', '')
+    form = re.sub('(?s)<!--google-->.*?<!--/google-->', '', form)
+swap('<title>', '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'' + scripts + '; ' + frames + 'style-src \'unsafe-inline\'; '
+     'connect-src https://api.fda.gov https://en.wikipedia.org' + calls + '; base-uri \'none\'; form-action \'none\'">'
+     '<meta name="robots" content="noindex"><meta name="referrer" content="' + referrer + '"><title>')
+swap('<div id="find">', form + '<div id="find" hidden>')
 swap('medicines, from your <a id="sheet" target="_blank" rel="noreferrer">Google Sheet</a>.', 'medicines in your list.')
 swap('<span id="updated" role="status">', '<button type="button" class="more" id="remove">Remove list</button> <span id="updated" role="status">')
 swap('</div></main>', '</div>\n<p class="small" id="foot">For doctors, to look things up. A trial: no doctor has checked it. Not for choosing a treatment, and not medical advice. '
      'Do not type anything about a patient: what you look up goes to openFDA and Wikipedia.</p></main>')
 (out / 'index.html').write_text(page, 'utf8')
+(out / 'page.js').write_text(script[:start] + script[end:] + listing, 'utf8')
 (out / '.nojekyll').touch()
 
 # The names may only be shared within India and CDSCO's text only with permission, so look for both before anything is published.

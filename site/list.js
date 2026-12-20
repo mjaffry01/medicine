@@ -9,10 +9,12 @@ $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;$('added').
   let names=[];try{if(f.size<2e7)names=JSON.parse(site.read(await f.text()))}catch{}
   $('file').value=''
   if(!names.length){$('added').textContent=/\.xlsx?$/i.test(f.name)?'That is an Excel file. Use “Download the list” above, which gives a .csv file.':'That file has no column called Medicine.';return}
-  let kept=true;try{localStorage.setItem(keep,JSON.stringify(names))}catch{kept=false}
+  add(names)}
+function add(names){let kept=true;try{localStorage.setItem(keep,JSON.stringify(names))}catch{kept=false}
   $('added').textContent='';ready(names);if(!kept)$('updated').textContent='This browser could not keep the list, so it has to be added again next time.'}
-function change(){$('add').hidden=false;$('add').scrollIntoView()}
+/*google*/
+function change(){$('add').hidden=false;if(window.prepare)prepare();$('add').scrollIntoView()}
 $('update').textContent='Update list';$('update').onclick=change
-$('remove').onclick=()=>{localStorage.removeItem(keep);location.reload()}
+$('remove').onclick=()=>{localStorage.removeItem(keep);localStorage.removeItem('medicine-sheet');location.reload()}
 {let names=[];try{names=JSON.parse(localStorage.getItem(keep))||[]}catch{}
-if(names.length)ready(names);else{$('find').hidden=true;$('add').hidden=false}}
+if(names.length)ready(names);else{$('find').hidden=true;$('add').hidden=false;if(window.prepare)prepare()}}
