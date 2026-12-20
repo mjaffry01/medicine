@@ -13,6 +13,9 @@ function show(q,r,u){
     const rows=[],head=(t,x)=>{const li=el('li',t,'head');if(x)li.append(el('span',x));rows.push(li)}
     const row=(name,extra)=>{const li=el('li'),b=el('button',name);b.type='button';if(extra)b.append(extra);b.onclick=()=>open(name,b)
       const c=el('button','','pick');c.type='button';c.dataset.name=name;c.onclick=()=>pick(name);li.append(b,c);rows.push(li)}
+    const sp=r.spelling
+    if(sp&&sp.fixed)head('Showing results for “'+sp.fixed+'”','You typed “'+sp.typed.join('”, “')+'”.')
+    if(sp&&sp.ask.length){head('Did you mean…','Press the one you mean. It is not changed for you, because similar words can mean different things.');for(const x of sp.ask){const li=el('li'),b=el('button',x,'more sym ask');b.type='button';b.onclick=()=>{$('q').value=x;search();$('q').focus()};li.append(b);rows.push(li)}}
     if(u&&!u.hits.length)head('Nothing found for this symptom','In openFDA’s labels, for the medicines in your list. Try another word for it.')
     else if(u){head('For this symptom',(u.meant?'Showing “'+u.meant+'”. ':'')+((u.left||[]).includes('allergy to a medicine')?'The allergy was not checked: one of these may be what the patient is allergic to. ':'')+(x=>x.length?'Not looked at: '+x.join(', ')+'. ':'')((u.left||[]).filter(x=>x!=='allergy to a medicine'))+(u.all?'':'No one medicine is for all of it, so these are for some of it. ')+'To look up, not to choose a treatment.')
       for(const h of u.hits){const w=el('span','','why');h.use.split(/[\u0001\u0002]/).forEach((t,i)=>w.append(i%2?el('mark',t):t))
@@ -20,7 +23,7 @@ function show(q,r,u){
       if(u.more)head('','Only the most common ones were looked up.')}
     if(u&&r.hits.length)head('Names that match')
     for(const h of r.hits)row(h.name,h.guess?el('span','Similar spelling. Check this is the one you mean.','guess'):null)
-    if(window.site&&!u&&q.length>2){const li=el('li'),b=el('button','Look for “'+q+'” as a symptom','more sym');b.type='button';b.onclick=()=>symptom(q,r);li.append(b);rows.unshift(li)}
+    if(window.site&&!u&&q.length>2&&!(sp&&sp.ask.length)){const li=el('li'),b=el('button','Look for “'+q+'” as a symptom','more sym');b.type='button';b.onclick=()=>symptom(q,r);li.append(b);rows.splice(sp?rows.findIndex(x=>!x.matches('.head,:has(.ask)'))+1?rows.findIndex(x=>!x.matches('.head,:has(.ask)')):rows.length:0,0,li)}
     $('count').textContent=u&&u.hits.length?u.total+' for this symptom'+(u.total>u.hits.length?', first '+u.hits.length+' shown':''):r.total?r.total+' found'+(r.total>r.hits.length?', first '+r.hits.length+' shown':''):'Nothing found. Try another spelling, or only the medicine or the symptom.'
     $('hits').scrollTop=0;$('hits').replaceChildren(...rows);tray()
 }
@@ -112,7 +115,7 @@ async function compare(){const me=++sideTurn,names=[...picked];$('two').hidden=t
   if(all.includes(null)){const p=note('Some information could not be fetched. Check the internet connection. '),b=el('button','Try again','more');b.type='button';b.onclick=compare;p.append(b);out.push(p)}
   out.push(w,el('p','“Not in these sources” does not mean there is no risk. '+(window.site?'':'Benefit and trade-off are from the clinic app’s own guide, a draft until the doctor has checked it. ')+'United States labels are from openFDA, and strengths and advice can differ in India. '+(window.site?'':'CDSCO’s lists show the use approved on that date, and contain some mistakes. ')+'Wikipedia can be edited by anyone, so do not prescribe from it; its text is under CC BY-SA 4.0. Click a medicine on its own to see its links.','small'))
   $('side').replaceChildren(...out)}
-$('q').addEventListener('keydown',e=>{if(e.key==='Enter')document.querySelector('#hits .sym')?.click()})
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter')document.querySelector('#hits .sym:not(.ask)')?.click()})
 $('q').addEventListener('input',()=>{clearTimeout(wait);wait=setTimeout(search,150)})
 // The list on the public page: added from the doctor's own download, and kept only in this browser.
 const keep='medicine-list'
