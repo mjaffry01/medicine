@@ -13,6 +13,7 @@ import 'clinic/search.dart';
 import 'fda.dart';
 import 'names.dart';
 import 'others.dart';
+import 'sentence.dart';
 import 'symptoms.dart';
 
 const elastic = 'http://127.0.0.1:9200',
@@ -75,12 +76,7 @@ void useNames(List<String> list) {
   plains = [for (final n in list) plainName(n)];
   mixed = [for (final n in list) isMixed(n)];
   _known = list.toSet();
-  _ingredientWords = {
-    for (final n in list)
-      for (final i in ingredientsOf(n).keys)
-        for (final w in i.split(RegExp('[^a-z]+')))
-          if (w.length > 3) w,
-  };
+  _ingredientWords = ingredientWords(list);
 }
 
 var _updating = false;
@@ -316,12 +312,21 @@ bool _guessed(List matched) {
   return all.difference(sure).isNotEmpty;
 }
 
-Future<Map<String, dynamic>> _names(List<String> words, int size) => ask('POST', '$namesIndex/_search', {
+Future<Map<String, dynamic>> _names(List<String> words, int size, {bool any = false}) => ask('POST', '$namesIndex/_search', {
   'size': size,
   'track_total_hits': true,
   'query': {
     'bool': {
-      'must': [for (final w in words) _word(w)],
+      'must': [
+        if (any)
+          {
+            'bool': {
+              'should': [for (final w in words) _word(w)],
+            },
+          }
+        else
+          for (final w in words) _word(w),
+      ],
       'should': [
         {
           'constant_score': {
@@ -342,6 +347,14 @@ Future<Map<String, dynamic>> _names(List<String> words, int size) => ask('POST',
   },
 });
 
+const _noNames = {
+  'hits': {
+    'total': {'value': 0},
+    'hits': <Map<String, dynamic>>[],
+  },
+  'took': 0,
+};
+
 typedef Hit = ({String name, String guide, bool guess});
 
 Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int size = 20]) async {
@@ -350,9 +363,23 @@ Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int s
   if (said.isNotEmpty) words = said;
   if (words.join().length < 3) return (hits: <Hit>[], total: 0, ms: 0);
   var a = await _names(words, size);
-  // "Blood sugar" is two everyday words for one thing. When nothing fits both, use the one the app understands.
-  final everyday = MedicineSearch(query).everyday;
-  if (a['hits']['total']['value'] == 0 && words.length > 1 && everyday != null) a = await _names([everyday], size);
+  final tidied = tidySentence(query);
+  // The everyday words for sugar and pressure mean the medicines that lower them.
+  if (isTooLow(tidied)) a = _noNames;
+  if (a['hits']['total']['value'] == 0 && words.length > 1) {
+    // A sentence: look for the medicine it names. Two that are never in one medicine are both shown.
+    final named = medicineWords(tidied, _ingredientWords);
+    final numbers = RegExp(r'\b\d+(\.\d+)?\b').allMatches(tidied).map((m) => m[0]!).take(2).toList();
+    if (named.isNotEmpty) {
+      if (numbers.isNotEmpty) a = await _names([...named, ...numbers], size);
+      if (a['hits']['total']['value'] == 0) a = await _names(named, size);
+      if (a['hits']['total']['value'] == 0) a = await _names(named, size, any: true);
+    } else if (!isTooLow(tidied) && !asksAboutHarm(query) && !aboutThePatient(query).contains(allergyNote)) {
+      // "Blood sugar" is two everyday words for one thing. When nothing fits both, use the one the app understands.
+      final everyday = MedicineSearch(tidied).everyday;
+      if (everyday != null) a = await _names([everyday], size);
+    }
+  }
 
   return (
     hits: [
@@ -372,22 +399,15 @@ Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int s
 /// [named]: a medicine with exactly that name was found, so a symptom with a similar spelling is not looked for.
 Future<Map<String, dynamic>?> symptomSearch(String query, bool named) async {
   Future<Map<String, dynamic>?> look(String query, String? meant) async {
-    final (:said, :other) = problemsIn(query);
-    // "Metformin" is also in the uses of the medicines it is given with.
-    if (said.isEmpty && other.isEmpty || other.any((w) => w.length > 3 && _ingredientWords.any((i) => i.startsWith(w))))
-      return null;
-    final all = [
-      ...said,
-      for (final w in other) [w],
-    ];
-    for (final whole in [true, if (said.length > 1) false]) {
-      final a = (await ask('POST', '$usesIndex/_search', usesQuery(whole ? all : said, all: whole)))['aggregations'];
+    for (final (groups, whole, shown, left) in waysToLook(query, _ingredientWords)) {
+      final a = (await ask('POST', '$usesIndex/_search', usesQuery(groups, all: whole)))['aggregations'];
       final found = a['medicines']['buckets'] as List;
       if (found.isEmpty) continue;
       return {
         'total': a['count']['value'],
         'all': whole,
-        'meant': meant,
+        'meant': meant ?? shown,
+        'left': left,
         'hits': [
           for (final b in found)
             if (b['top']['hits']['hits'][0] case final h)

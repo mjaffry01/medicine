@@ -10,6 +10,7 @@ import '../clinic/rules.dart';
 import '../fda.dart';
 import '../names.dart';
 import '../others.dart' show wikipedia;
+import '../sentence.dart' show asksAboutHarm;
 import '../symptoms.dart';
 
 @JS('site')
@@ -40,6 +41,7 @@ void useNames(List<String> names) {
   _names = NameSearch(names);
   _list = ByIngredients(names);
   _byLabel.clear();
+  _looked.clear();
   for (final key in _list.names.keys) {
     (_byLabel[looseKey(key.split('|').map(americanName))] ??= []).add(key);
   }
@@ -92,6 +94,8 @@ Map<String, dynamic> search(String query) {
   final found = _names.find(query, 40);
   return {
     'total': found.total,
+    // A known problem is looked up without a press of the button.
+    'problem': !asksAboutHarm(query) && problemsIn(query).said.isNotEmpty,
     'hits': [
       for (final h in found.hits) {'name': h.name, 'guess': h.guess},
     ],
@@ -129,15 +133,11 @@ Future<Map<String, dynamic>> medicineInfo(String name) async {
 /// The medicines in the list whose American label says that they are for the problem. Only the first 20, since each one's label
 /// is read to be sure, and openFDA answers 1,000 questions a day.
 Future<Map<String, dynamic>> symptomSearch(String query) async {
-  Future<Map<String, dynamic>?> look(String query, String? meant) async {
-    final (:said, :other) = problemsIn(query);
-    final groups = [
-      ...said,
-      for (final w in other) [w],
-    ];
-    if (groups.isEmpty) return null;
+  Future<Map<String, dynamic>?> look(List<List<String>> groups, bool whole, String? meant) async {
     final asked = [
-      for (final g in groups) '(${[for (final w in g) 'indications_and_usage:"$w"'].join(' OR ')})',
+      '(${[
+        for (final g in groups) '(${[for (final w in g) 'indications_and_usage:"$w"'].join(' OR ')})',
+      ].join(whole ? ' AND ' : ' OR ')})',
       '_exists_:openfda.application_number',
       // Labels of medicines for high BP all mention diabetes and cholesterol in this advice.
       if (!groups.any((g) => g.contains('hypertension'))) 'NOT indications_and_usage:"comprehensive cardiovascular risk"',
@@ -165,7 +165,7 @@ Future<Map<String, dynamic>> symptomSearch(String query) async {
           if (label == null) return null;
           final use = (label['indications_and_usage'] as List).join(' ');
           final open = _list.fit(key, ((label['openfda']?['route'] as List?) ?? const []).cast<String>());
-          final says = _saying(use, groups);
+          final says = _saying(use, groups, whole);
           return open.isEmpty || says == null
               ? null
               : {
@@ -175,18 +175,24 @@ Future<Map<String, dynamic>> symptomSearch(String query) async {
         }(),
     ]);
     final sure = hits.nonNulls.toList();
-    return sure.isEmpty ? null : {'total': sure.length, 'more': keys.length > 20, 'all': true, 'meant': meant, 'hits': sure};
+    return sure.isEmpty ? null : {'total': sure.length, 'more': keys.length > 20, 'all': whole, 'meant': meant, 'hits': sure};
   }
 
-  var found = await look(query, null);
-  if (found == null) {
-    if (spelled(query) case final right?) found = await look(right, right);
+  for (final q in [query, ?spelled(query)]) {
+    for (final (groups, whole, shown, left) in waysToLook(q, _names.ingredients)) {
+      final key = '$whole $groups';
+      final found = _looked[key] ??= await look(groups, whole, null) ?? const {};
+      if (found.isNotEmpty) return {...found, 'meant': q == query ? shown : q, 'left': left};
+    }
   }
-  return found ?? {'total': 0, 'hits': const []};
+  return {'total': 0, 'hits': const []};
 }
 
+/// What was found before, since openFDA answers only so many questions a day.
+final _looked = <String, Map<String, dynamic>>{};
+
 /// The sentence of [use] that names each problem, with its words marked, or null when the label only mentions them otherwise.
-String? _saying(String use, List<List<String>> groups) {
+String? _saying(String use, List<List<String>> groups, bool whole) {
   RegExp any(List<String> g) =>
       RegExp('\\b(${g.map(RegExp.escape).join('|').replaceAll(' ', r'[ -]+')})\\b', caseSensitive: false);
   final sentences = use.replaceAll(RegExp(r'\s+'), ' ').split(RegExp(r'(?<=[.;:•])\s+(?=[A-Z•(])'));
@@ -194,9 +200,13 @@ String? _saying(String use, List<List<String>> groups) {
   for (final g in groups) {
     final words = any(g);
     final said = sentences.where((s) => isFor(s, words) && words.hasMatch(s)).firstOrNull;
-    if (said == null) return null;
-    out.add(said);
+    if (said != null) {
+      out.add(said);
+    } else if (whole) {
+      return null;
+    }
   }
+  if (out.isEmpty) return null;
   final all = any(groups.expand((g) => g).toList());
   return out
       .map((s) {

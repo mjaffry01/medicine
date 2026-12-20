@@ -48,3 +48,9 @@ Only the files in `build/site` go on the website. Never add the list, `cdsco.jso
 "Sign in with Google" appears on the page when `site/google.json` holds `{"client_id": "…", "api_key": "…"}` from a Google Cloud
 project with the Sheets and Picker APIs on. It can read only the one sheet the doctor chooses (`drive.file`), so Google needs no
 review of it. An invitation can name the sheet: the page's address followed by `#sheet=` and the sheet's id.
+
+## Sentences
+
+`sentence.dart` finds what a whole sentence is about, for both pages: the medicine it names, or the problem. It leaves out what the
+patient does not have, reads "BP 90/60" and "sugar is 48" as low, and the page says which words were used and which were not.
+`dart check_symptoms.dart` checks sentences too.

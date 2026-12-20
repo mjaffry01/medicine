@@ -8,7 +8,7 @@ const _checks = {
   'blood sugar': ('metformin glimepiride gliclazide', 'glucagon desmopressin diazoxide'),
   'low blood sugar': ('glucagon', 'metformin glimepiride'),
   'high bp': ('amlodipine perindopril', 'testosterone bosentan sildenafil latanoprost timolol droxidopa'),
-  'low bp': ('', 'amlodipine perindopril'),
+  'low bp': ('', 'amlodipine perindopril nitroprusside'),
   'glaucoma': ('timolol latanoprost', 'amlodipine'),
   'vertigo': ('betahistine cinnarizine', ''),
   'vertgo': ('betahistine', ''),
@@ -24,6 +24,31 @@ const _checks = {
   'itching': ('hydroxyzine', ''),
   'fever and cough': ('paracetamol', ''),
   'tb': ('', 'amlodipine'),
+  // Whole sentences.
+  'what can I give for loose motion': ('loperamide', 'lactitol'),
+  'my patient is feeling dizzy since two days': ('betahistine', ''),
+  'he cannot sleep at night': ('zopiclone melatonin', ''),
+  'burning while passing urine': ('nitrofurantoin', 'eye'),
+  'her sugar is very high': ('metformin', 'glucagon diazoxide'),
+  'her sugar is very low since morning': ('glucagon', 'metformin glimepiride insulin'),
+  'his blood pressure has dropped': ('', 'amlodipine perindopril telmisartan'),
+  'I have pain in my stomach': ('flavoxate', ''),
+  'patient has vomiting but no fever': ('ondansetron', 'paracetamol'),
+  'old man with high bp and no diabetes': ('amlodipine', 'metformin'),
+  'patient is on metformin and has a headache': ('flupirtine', 'metformin'),
+  'he is a known diabetic with high bp': ('metformin amlodipine', 'apixaban lorcaserin edoxaban'),
+  'tablet to prevent pregnancy': ('', 'ganciclovir amlodipine rehydration'),
+  'the driver lost his licence': null,
+  'bp 90/60 feeling dizzy': ('droxidopa', 'amlodipine telmisartan perindopril'),
+  'tablet for knee pain in old man': ('diclofenac', ''),
+  'bp is 170/100': ('amlodipine', 'droxidopa'),
+  'sugar is 48 what to give': ('glucagon', 'metformin'),
+  'patient without fever has vomiting': ('ondansetron', 'paracetamol'),
+  'child has fever since yesterday': ('paracetamol', ''),
+  'what is metformin used for': null,
+  'side effects of telmisartan': null,
+  'which medicine causes dizziness': null,
+  'I want to know about paracetamol 500': null,
   // Names, not symptoms.
   'metformin': null,
   'telmisartn': null,
@@ -50,6 +75,26 @@ Future<void> main() async {
     wrong += bad.length;
     print('${bad.isEmpty ? 'ok   ' : 'WRONG'} $symptom (${uses?['total'] ?? 'none'})${bad.isEmpty ? '' : ': ${bad.join(', ')}'}');
   }
-  print(wrong == 0 ? 'All ${_checks.length} are right.' : '$wrong wrong.');
+  for (final MapEntry(key: q, value: want) in {
+    'what is metformin used for': 'metformin',
+    'side effects of telmisartan': 'telmisartan',
+    'I want to know about paracetamol 500': 'paracetamol',
+    'can I give warfarin with asprin': 'a',
+    'tell me about telmisartn please': 'telmisartan',
+    'patient is on metformin and has a headache': 'metformin',
+    'her sugar is very low since morning': null,
+    'low bp': null,
+    'allergic to penicillin has throat infection': null,
+    'bp 90/60 since morning': null,
+    'sugar came down to 50': null,
+    'allergic to penicillin, needs something for vomiting': null,
+  }.entries) {
+    final r = await (await http.getUrl(Uri.http('127.0.0.1:8200', '/search', {'q': q}))).close();
+    final hits = jsonDecode(await utf8.decodeStream(r))['hits'] as List;
+    final bad = want == null ? hits.isNotEmpty : hits.isEmpty || !'${hits.first['name']}'.toLowerCase().contains(want);
+    if (bad) wrong++;
+    print('${bad ? 'WRONG' : 'ok   '} names for: $q ${hits.take(2).map((h) => h['name'])}');
+  }
+  print(wrong == 0 ? 'All are right.' : '$wrong wrong.');
   exit(wrong == 0 ? 0 : 1);
 }

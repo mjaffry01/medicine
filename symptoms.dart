@@ -7,6 +7,7 @@ import 'clinic/rules.dart';
 import 'fda.dart' show routesFor;
 import 'names.dart' show lettersApart;
 import 'others.dart';
+import 'sentence.dart';
 
 const usesIndex = 'medicine-uses';
 
@@ -68,7 +69,10 @@ final _said = <(RegExp, List<String>)>[
     (r'hives', ['urticaria', 'hives']),
     (r'migraines?', ['migraine']),
     (r'headaches?', ['headache']),
-    (r'joint pains?|arthritis', ['arthritis', 'osteoarthritis', 'joint pain', 'joint disorders', 'arthritic']),
+    (
+      r'(joints?|knees?|hip|shoulders?|elbows?|wrists?|fingers?|ankles?) (pains?|aches?|swelling)|arthritis',
+      ['arthritis', 'osteoarthritis', 'joint pain', 'joint disorders', 'arthritic'],
+    ),
     (r'gout|(high )?uric acid', ['gout', 'gouty', 'hyperuricemia', 'hyperuricaemia', 'uric acid']),
     (
       r'muscle (spasms?|cramps?|pain)',
@@ -109,6 +113,15 @@ final _said = <(RegExp, List<String>)>[
     (r'swelling|swollen|water retention', ['oedema', 'edema', 'swelling', 'inflammation']),
     (r'nerve pain', ['neuropathic pain', 'neuralgia', 'nerve pain']),
     (r'tooth ?ache|tooth pain|dental pain', ['dental pain', 'toothache', 'dental']),
+    (r'(back|neck) ?(pains?|aches?)', ['back pain', 'backache', 'neck pain', 'musculoskeletal']),
+    (
+      r'breathless(ness)?|short(ness)? of breath|(difficulty|difficult|trouble|problem) (in )?breathing|breathing (problems?|difficulty|trouble)|can ?t breathe',
+      ['breathlessness', 'dyspnoea', 'dyspnea', 'shortness of breath', 'bronchospasm'],
+    ),
+    (
+      r'(prevent(ing|ion of)?|avoid(ing)?|stop(ping)?) pregnancy|pregnancy prevention|birth control|contraception|contraceptives?|family planning',
+      ['contraception', 'contraceptive', 'prevention of pregnancy', 'prevent pregnancy'],
+    ),
     (r'travel sickness|motion sickness', ['motion sickness']),
     (r'tb|tuberculosis', ['tuberculosis', 'antitubercular', 'anti tubercular']),
     // After the kinds of pain above.
@@ -117,29 +130,55 @@ final _said = <(RegExp, List<String>)>[
     (RegExp('\\b(?:$words)\\b'), means),
 ];
 
-/// Words people put around the problem.
-final _around = RegExp(
-  r"\b(medicines?|drugs?|tablets?|capsules?|syrups?|pills?|for|the|an?|my|i|have|has|having|had|is|am|of|in|on|to|from|with|and|or|"
-  r"due|patient|patients|treat|treatment|cure|relief|relieve|reduce|stop|against|problems?|severe|mild|bad|best|which|what|give|"
-  r"feeling|feel|symptoms?|disease|attack)\b",
-);
-
-/// What was typed, as groups that each have to be found. Each group is a list of ways to say one thing.
-({List<List<String>> said, List<String> other}) problemsIn(String query) {
-  var q = ' ${query.toLowerCase().replaceAll(RegExp(r"[^a-z0-9]+"), ' ')} ';
-  final groups = <List<String>>[];
+/// What was typed, as groups that each have to be found. Each group is a list of ways to say one thing. [typed] has the words
+/// that were understood, to show them.
+({List<List<String>> said, List<String> other, List<String> typed}) problemsIn(String query) {
+  var q = ' ${tidySentence(query)} ';
+  final groups = <List<String>>[], typed = <String>[];
   for (final (words, means) in _said) {
-    if (!words.hasMatch(q)) continue;
+    final first = words.firstMatch(q);
+    if (first == null) continue;
+    typed.add(first[0]!.replaceAll('can t', 'can’t'));
     q = q.replaceAll(words, ' ');
     groups.add(means);
   }
   return (
     said: groups,
-    other: [
-      for (final w in q.replaceAll(_around, ' ').split(' '))
-        if (w.length > 2) w,
-    ],
+    other: {...tellingWords(q)}.difference(const {'pregnancy', 'pregnant', 'breastfeeding', 'infant', 'newborn'}).toList(),
+    typed: typed,
   );
+}
+
+/// What to look for, one after the other until something is found: every word, then only the problems that are known, then any one
+/// of them. Nothing when a medicine was named and no problem. [ingredients]: every word of the list's ingredients. The text is
+/// what was understood of a sentence, to show it, and [left] is what was not looked at.
+List<(List<List<String>>, bool whole, String? understood, List<String> left)> waysToLook(String query, Set<String> ingredients) {
+  final (:said, :other, :typed) = problemsIn(query);
+  if (asksAboutHarm(query)) return const [];
+  // "Metformin" is also in the uses of the medicines it is given with.
+  final names = {
+    ...medicineWords(tidySentence(query), ingredients),
+    for (final w in other)
+      if (w.length > 3 && ingredients.any((i) => i.startsWith(w))) w,
+  };
+  if (said.isEmpty && names.isNotEmpty) return const [];
+  final rest = [
+    for (final w in other)
+      if (!names.contains(w)) w,
+  ];
+  final words = [
+    for (final w in rest) [w],
+  ];
+  // What a doctor would expect to matter, but is not looked at.
+  final about = aboutThePatient(
+    typed.any((t) => t.contains('pregnancy')) ? query.replaceAll(RegExp('pregnancy', caseSensitive: false), '') : query,
+  );
+  final sentence = query.trim().split(RegExp(r'\s+')).length > 2;
+  return [
+    if (said.isNotEmpty || rest.isNotEmpty) ([...said, ...words], true, sentence ? [...typed, ...rest].join(', ') : null, about),
+    if (said.isNotEmpty && rest.isNotEmpty) (said, true, typed.join(', '), [...rest, ...about]),
+    if (said.length > 1) (said, false, typed.join(', '), [...rest, ...about]),
+  ];
 }
 
 /// Everyday words that are often misspelled, for [spelled].
@@ -193,6 +232,11 @@ String findable(String use) {
     ),
     (m) => 'with${m[7]!.substring(0, 4)}',
   );
+  // Medicines that bring the pressure down in an operation, and a cystitis that another medicine caused.
+  s = not(s, r'\b(controlled|deliberate|induced|produc\w+|induc\w+)( \w+)? hypotension', 'loweredpressure');
+  s = not(s, r'\bha?emorrhagic cystitis', 'othercystitis');
+  // "Risk factors such as hypertension and diabetes" are not what is treated.
+  s = not(s, r'\b(risk factors?|co-?morbid\w*( conditions?)?)\b(e\.g\.|i\.e\.|[^.])*', ' ');
   // Another illness, with nothing to do with sugar.
   s = not(s, r'\bdiabetes insipidus', 'insipidus');
   // "Hypoglycemic agent" is for high sugar, a hypoglycemic reaction is sugar that is too low.

@@ -1,6 +1,8 @@
 // Finds medicines by name inside a web page, with the same order as the Elasticsearch search in medicine.dart.
 import 'clinic/rules.dart';
 import 'clinic/search.dart';
+import 'clinic/regulatory.dart' show ingredientsOf;
+import 'sentence.dart';
 
 /// Words that say nothing about which medicine is meant, as in clinic/search.dart.
 const fillers = {
@@ -26,11 +28,20 @@ int lettersApart(String a, String b) {
   return row.last;
 }
 
+/// Every word of the ingredients in [list].
+Set<String> ingredientWords(List<String> list) => {
+  for (final n in list)
+    for (final i in ingredientsOf(n).keys)
+      for (final w in i.split(RegExp('[^a-z]+')))
+        if (w.length > 3) w,
+};
+
 typedef NameHit = ({String name, bool guess});
 
 class NameSearch {
   final List<String> names;
   final _words = <String, List<int>>{}, _everyday = <String, List<int>>{};
+  late final ingredients = ingredientWords(names);
   final _mixed = <bool>[], _length = <int>[];
 
   NameSearch(this.names) {
@@ -99,9 +110,23 @@ class NameSearch {
     if (said.isNotEmpty) words = said;
     if (words.join().length < 3) return (hits: const [], total: 0);
     var found = _all(words);
-    // "Blood sugar" is two everyday words for one thing. When nothing fits both, use the one the app understands.
-    final everyday = MedicineSearch(query).everyday;
-    if (found.isEmpty && words.length > 1 && everyday != null) found = _all([everyday]);
+    final tidied = tidySentence(query);
+    // The everyday words for sugar and pressure mean the medicines that lower them.
+    if (isTooLow(tidied)) found = const {};
+    if (found.isEmpty && words.length > 1) {
+      // A sentence: look for the medicine it names. Two that are never in one medicine are both shown.
+      final named = medicineWords(tidied, ingredients);
+      final numbers = RegExp(r'\b\d+(\.\d+)?\b').allMatches(tidied).map((m) => m[0]!).take(2);
+      if (named.isNotEmpty) {
+        if (numbers.isNotEmpty) found = _all([...named, ...numbers]);
+        if (found.isEmpty) found = _all(named);
+        if (found.isEmpty) found = {for (final w in named) ..._one(w)};
+      } else if (!isTooLow(tidied) && !asksAboutHarm(query) && !aboutThePatient(query).contains(allergyNote)) {
+        // "Blood sugar" is two everyday words for one thing. When nothing fits both, use the one the app understands.
+        final everyday = MedicineSearch(tidied).everyday;
+        if (everyday != null) found = _all([everyday]);
+      }
+    }
     num points(int i) => found[i]!.$1 + (_mixed[i] ? 0 : 2);
     final order = found.keys.toList()
       ..sort((a, b) {
