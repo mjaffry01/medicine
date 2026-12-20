@@ -36,6 +36,9 @@ Set<String> ingredientWords(List<String> list) => {
         if (w.length > 3) w,
 };
 
+/// "500mg" as "500 mg", so that both are the same.
+String apartUnits(String s) => s.replaceAllMapped(RegExp(r'(\d)(mg|mcg|ml|gm|g|iu)\b'), (m) => '${m[1]} ${m[2]}');
+
 typedef NameHit = ({String name, bool guess});
 
 class NameSearch {
@@ -51,10 +54,7 @@ class NameSearch {
     ];
     for (final (i, name) in names.indexed) {
       final plain = plainName(name);
-      final words = plain
-          .replaceAllMapped(RegExp(r'(\d)(mg|mcg|ml|gm|g|iu)\b'), (m) => '${m[1]} ${m[2]}')
-          .split(RegExp(r'[^a-z0-9.]+'))
-          .where((w) => w.isNotEmpty);
+      final words = apartUnits(plain).split(RegExp(r'[^a-z0-9.]+')).where((w) => w.isNotEmpty);
       for (final w in words.toSet()) {
         (_words[w] ??= []).add(i);
       }
@@ -105,7 +105,8 @@ class NameSearch {
   }
 
   ({List<NameHit> hits, int total}) find(String query, int most) {
-    var words = plainName(query).split(RegExp(r'[\s+,/()]+')).where((w) => w.isNotEmpty).toList();
+    // Split like the names themselves, so that "onco-care" is found.
+    var words = apartUnits(plainName(query)).split(RegExp(r'[^a-z0-9.]+')).where((w) => w.isNotEmpty).toList();
     final said = words.where((w) => !fillers.contains(w)).toList();
     if (said.isNotEmpty) words = said;
     if (words.join().length < 3) return (hits: const [], total: 0);

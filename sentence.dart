@@ -1,5 +1,5 @@
 // Finds what a whole sentence is about: "what can I give for loose motion since two days" is about loose motion.
-import 'names.dart' show lettersApart;
+import 'names.dart' show apartUnits, lettersApart;
 
 /// Everyday words that say nothing about which medicine or which problem is meant.
 final commonWords = {
@@ -39,7 +39,7 @@ symptom symptoms attack attacks case adult adults aged male female really age wh
 
 /// The sentence without what it says the patient does not have, and with the problem in its usual word order.
 String tidySentence(String query) {
-  var q = ' ${query.toLowerCase().replaceAll(RegExp("[’'`]"), ' ')} ';
+  var q = ' ${apartUnits(query.toLowerCase()).replaceAll(RegExp("[’'`]"), ' ')} ';
   // Never offer what the patient is allergic to. [aboutThePatient] says that the allergy was not looked at.
   q = q.replaceAll(
     RegExp(

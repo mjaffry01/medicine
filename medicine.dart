@@ -358,7 +358,7 @@ const _noNames = {
 typedef Hit = ({String name, String guide, bool guess});
 
 Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int size = 20]) async {
-  var words = plainName(query).split(RegExp(r'[\s+,/()]+')).where((w) => w.isNotEmpty).toList();
+  var words = apartUnits(plainName(query)).split(RegExp(r'[\s+,/()]+')).where((w) => w.isNotEmpty).toList();
   final said = words.where((w) => !fillers.contains(w)).toList();
   if (said.isNotEmpty) words = said;
   if (words.join().length < 3) return (hits: <Hit>[], total: 0, ms: 0);
