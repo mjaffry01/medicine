@@ -35,3 +35,12 @@ Elasticsearch 9.6.0 for Windows from elastic.co, unpacked in `%USERPROFILE%\deve
 - The C-DAC names may only be shared within India, so `medicine-list/` is git-ignored. Keep the
   Google Sheet private and the index on this computer.
 - The password for Elasticsearch is made at the first start and kept beside it, in `password.txt`, not here.
+
+## The public page
+
+`python build_site.py` makes a page in `build/site` that runs wholly in the browser. It holds no medicine names, no draft guides
+and nothing from CDSCO, and the script stops if it finds any of them. A doctor adds the list from the Google Sheet shared with
+them: they paste its link, download the list, and choose that file. It stays in their browser, and the page can only talk to
+openFDA and Wikipedia. Symptoms are looked up in the United States labels, so fewer are found than on the computer.
+
+Only the files in `build/site` go on the website. Never add the list, `cdsco.json` or the sheet's id to this repository.

@@ -11,6 +11,7 @@ import 'clinic/regulatory.dart';
 import 'clinic/rules.dart';
 import 'clinic/search.dart';
 import 'fda.dart';
+import 'names.dart';
 import 'others.dart';
 import 'symptoms.dart';
 
@@ -72,7 +73,7 @@ Set<String> _known = const {}, _ingredientWords = const {};
 void useNames(List<String> list) {
   names = list;
   plains = [for (final n in list) plainName(n)];
-  mixed = [for (final n in list) RegExp(r' and |[+,&]', caseSensitive: false).hasMatch(n)];
+  mixed = [for (final n in list) isMixed(n)];
   _known = list.toSet();
   _ingredientWords = {
     for (final n in list)
@@ -263,26 +264,6 @@ const guideFields = {
   'illness': 'With a long-term illness',
 };
 
-/// Words that say nothing about which medicine is meant, as in clinic/search.dart.
-const _fillers = {
-  'tonic',
-  'medicine',
-  'medicines',
-  'med',
-  'meds',
-  'drug',
-  'drugs',
-  'for',
-  'problem',
-  'problems',
-  'care',
-  'disease',
-  'failure',
-  'patient',
-  'low',
-  'high',
-};
-
 /// One typed word. Each way of matching has its own name with the word in it, because Elasticsearch
 /// keeps only one of two that share a name, and the warning about a similar spelling depends on them.
 Map<String, dynamic> _word(String w) {
@@ -365,7 +346,7 @@ typedef Hit = ({String name, String guide, bool guess});
 
 Future<({List<Hit> hits, int total, int ms})> elasticSearch(String query, [int size = 20]) async {
   var words = plainName(query).split(RegExp(r'[\s+,/()]+')).where((w) => w.isNotEmpty).toList();
-  final said = words.where((w) => !_fillers.contains(w)).toList();
+  final said = words.where((w) => !fillers.contains(w)).toList();
   if (said.isNotEmpty) words = said;
   if (words.join().length < 3) return (hits: <Hit>[], total: 0, ms: 0);
   var a = await _names(words, size);
@@ -688,7 +669,8 @@ Future<void> main(List<String> args) async {
   }
   _login = base64Encode(utf8.encode('elastic:$key'));
   useNames(medicinesIn('${listFolder.path}/Medicines.xlsx'));
-  readApprovals(listFolder.path);
+  final lists = File('${listFolder.path}/cdsco.json');
+  if (lists.existsSync()) readApprovals(lists.readAsStringSync());
   await load();
   if (args.contains('--compare')) {
     await compare();

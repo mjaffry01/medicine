@@ -1,9 +1,9 @@
 // Where to look when openFDA has no label: India's own list of approved medicines, then Wikipedia.
 import 'dart:convert';
-import 'dart:io';
 
 import 'clinic/regulatory.dart';
 import 'clinic/rules.dart';
+import 'net_io.dart' if (dart.library.js_interop) 'net_web.dart';
 
 /// One line of CDSCO's lists: what a medicine was approved for in India.
 typedef Approval = ({String name, String use, String date, String url, Set<String> made});
@@ -18,11 +18,9 @@ String _spelledOut(String name) => name
     .replaceAll(RegExp(r'\binj\b\.?', caseSensitive: false), ' injection ');
 
 /// The lists as get_cdsco.py saved them. CDSCO does not allow copies to be passed on, so the file is not in the code.
-void readApprovals(String folder) {
-  final f = File('$folder/cdsco.json');
-  if (!f.existsSync()) return;
+void readApprovals(String json) {
   approvals = [
-    for (final x in jsonDecode(f.readAsStringSync()) as List)
+    for (final x in jsonDecode(json) as List)
       // Some lines only say that a use or strength was added, which tells a reader nothing.
       if (!RegExp(
             r'(veterinary)|^((same )?as (earlier |already )?approved|additional (higher |lower )?(strength|dosage form|indication)s?|-+)\W*$',
@@ -73,10 +71,6 @@ List<Map<String, String>> approvalsOf(Set<String> wanted, String form) {
   ].take(4).toList();
 }
 
-final _http = HttpClient()
-  ..connectionTimeout = const Duration(seconds: 10)
-  ..userAgent = 'medicine-search/1.0';
-
 const _parts = {
   'What it is used for': ['Medical uses', 'Medical use', 'Uses', 'Indications'],
   'How it works': ['Mechanism of action', 'Mechanism'],
@@ -87,14 +81,13 @@ const _parts = {
 /// The Wikipedia article on [ingredient], or null when there is none or it is not about a medicine.
 Future<Map<String, dynamic>?> wikipedia(String ingredient) async {
   final title = ingredient[0].toUpperCase() + ingredient.substring(1);
-  final r = await (await _http.getUrl(
+  final (status, body) = await fetchText(
     Uri.https('en.wikipedia.org', '/w/api.php', {
       'action': 'query', 'format': 'json', 'formatversion': '2', 'redirects': '1', 'titles': title, 'prop': 'extracts', //
-      'explaintext': '1',
+      'explaintext': '1', 'origin': '*',
     }),
-  )).close().timeout(const Duration(seconds: 20));
-  final body = await utf8.decodeStream(r);
-  if (r.statusCode != 200) throw 'Wikipedia said ${r.statusCode}';
+  );
+  if (status != 200) throw 'Wikipedia said $status';
   final page = (jsonDecode(body)['query']?['pages'] as List?)?.firstOrNull as Map<String, dynamic>?;
   final text = page?['extract'] as String? ?? '';
   final found = page?['title'] as String? ?? '';

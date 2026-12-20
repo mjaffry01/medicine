@@ -1,8 +1,8 @@
 // What openFDA says about a medicine: the text of United States labels, tidied for reading but not reworded.
 import 'dart:convert';
-import 'dart:io';
 
 import 'clinic/regulatory.dart';
+import 'net_io.dart' if (dart.library.js_interop) 'net_web.dart';
 import 'others.dart';
 
 /// Raise this when the tidying changes, so that kept answers are fetched again.
@@ -57,18 +57,11 @@ List<String> routesFor(String name) {
   return const [];
 }
 
-final _http = HttpClient()
-  ..connectionTimeout = const Duration(seconds: 10)
-  ..userAgent = 'medicine-search';
-
 /// The answer, or null when openFDA has nothing that fits.
-Future<Map<String, dynamic>?> _ask(Map<String, String> query) async {
-  final r = await (await _http.getUrl(Uri.parse(_api).replace(queryParameters: query)))
-      .close()
-      .timeout(const Duration(seconds: 25));
-  final text = await utf8.decodeStream(r).timeout(const Duration(seconds: 25));
-  if (r.statusCode == 404) return null;
-  if (r.statusCode != 200) throw 'openFDA said ${r.statusCode}';
+Future<Map<String, dynamic>?> askFda(Map<String, String> query) async {
+  final (status, text) = await fetchText(Uri.parse(_api).replace(queryParameters: query));
+  if (status == 404) return null;
+  if (status != 200) throw 'openFDA said $status';
   return jsonDecode(text) as Map<String, dynamic>;
 }
 
@@ -77,6 +70,12 @@ List<String> _parts(String generic) => generic
     .split(RegExp(r'\s+and\s+|\s*[,;/+&]\s*(?:and\s+)?|\s+with\s+'))
     .where((p) => p.trim().isNotEmpty)
     .toList();
+
+/// A label's name without salts and forms, to look it up. [sameMedicine] has to confirm what is found with it.
+String looseKey(Iterable<String> parts) => ([
+  for (final p in parts) p.toLowerCase().split(RegExp(r'\s+')).where((x) => x.isNotEmpty && !_besides.hasMatch(x)).join(' '),
+]..sort()).join('|');
+String looseKeyOf(String generic) => looseKey(_parts(generic));
 
 /// Whether a label's name is exactly these ingredients, each with at most its salt.
 bool sameMedicine(String generic, List<String> wanted) {
@@ -116,7 +115,7 @@ String? strengthText(double? mg) {
 /// The newest label of exactly [wanted], one for the same route and for a prescription first.
 Future<Map<String, dynamic>?> _label(String name, List<String> wanted, List<String> routes, [double? mg]) async {
   final all = wanted.map((w) => 'openfda.generic_name:"$w"').join(' AND ');
-  final names = await _ask({'search': all, 'count': 'openfda.generic_name.exact', 'limit': '1000'});
+  final names = await askFda({'search': all, 'count': 'openfda.generic_name.exact', 'limit': '1000'});
   final fit = [
     for (final x in names?['results'] ?? const [])
       if (sameMedicine(x['term'] as String, wanted)) x['term'] as String,
@@ -145,7 +144,7 @@ Future<Map<String, dynamic>?> _label(String name, List<String> wanted, List<Stri
     '$kind$strong$route$rx', '$kind$strong$route', '$kind$route$rx', '$kind$route', //
     '$strong$route$rx', '$strong$route', '$route$rx', route, rx, '',
   }) {
-    final found = await _ask({'search': '$named$extra', 'sort': 'effective_time:desc', 'limit': '1'});
+    final found = await askFda({'search': '$named$extra', 'sort': 'effective_time:desc', 'limit': '1'});
     if (found != null) return found['results'][0] as Map<String, dynamic>;
   }
   return null;

@@ -5,6 +5,7 @@ import 'clinic/models.dart';
 import 'clinic/regulatory.dart';
 import 'clinic/rules.dart';
 import 'fda.dart' show routesFor;
+import 'names.dart' show lettersApart;
 import 'others.dart';
 
 const usesIndex = 'medicine-uses';
@@ -22,6 +23,8 @@ final _said = <(RegExp, List<String>)>[
       r'(high )?(blood )?sugar|diabetes|diabetic',
       [
         'diabetes',
+        'glycemic control',
+        'glycaemic control',
         'anti diabetic',
         'antidiabetic',
         'lowers blood sugar',
@@ -148,22 +151,6 @@ const _spellings = [
   'stomach', 'burning', 'glaucoma', 'piles', 'malaria', 'tuberculosis', 'psoriasis', 'eczema', 'pneumonia', //
 ];
 
-/// The number of letters to add, drop, change or swap to make [b] from [a].
-int _apart(String a, String b) {
-  var last = <int>[], row = [for (var j = 0; j <= b.length; j++) j];
-  for (var i = 1; i <= a.length; i++) {
-    final next = [i];
-    for (var j = 1; j <= b.length; j++) {
-      var d = [row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)].reduce((x, y) => x < y ? x : y);
-      if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && last[j - 2] + 1 < d) d = last[j - 2] + 1;
-      next.add(d);
-    }
-    last = row;
-    row = next;
-  }
-  return row.last;
-}
-
 /// [query] with misspelled symptoms put right, or null when there is nothing to put right.
 String? spelled(String query) {
   var changed = false;
@@ -171,7 +158,8 @@ String? spelled(String query) {
     for (final w in query.toLowerCase().split(RegExp('[^a-z0-9]+')))
       if (w.length < 5 || _spellings.contains(w))
         w
-      else if (_spellings.where((x) => x[0] == w[0] && _apart(w, x) <= (w.length > 8 ? 2 : 1)).firstOrNull case final right?)
+      else if (_spellings.where((x) => x[0] == w[0] && lettersApart(w, x) <= (w.length > 8 ? 2 : 1)).firstOrNull
+          case final right?)
         () {
           changed = true;
           return right;
@@ -184,9 +172,11 @@ String? spelled(String query) {
 
 /// The use without what would be found by mistake: other things that contain a symptom's word, illnesses the patient also
 /// has, and parts that say what a medicine is not for.
-String _findable(String use) {
+String findable(String use) {
   String not(String s, String p, String to) => s.replaceAllMapped(RegExp(p, caseSensitive: false), (_) => to);
   var s = not(use, r'\bhay fever', 'hayfever');
+  s = not(s, r'\bfever blisters?', 'coldsore');
+  s = not(s, r'\bjock itch', 'jockitch');
   s = s.replaceAllMapped(
     RegExp(r'\b(typhoid|enteric|yellow|rheumatic|dengue|scarlet|paratyphoid|q)[ -]*(\([^)]*\))?[ -]*fever', caseSensitive: false),
     (m) => '${m[1]}fever',
@@ -194,6 +184,15 @@ String _findable(String use) {
   s = not(s, r'\bpulmonary (arterial |osterial )?hypertension', 'pulmonaryhypertension');
   s = not(s, r'\b(intra-?)?ocular (hypertension|pressure)|\bhypertension of the eye', 'eyehypertension');
   s = not(s, r'\b(portal|intracranial) hypertension', 'otherhypertension');
+  // Who else it is for, when the illness is not what is treated: "to reduce the risk of stroke in adults with diabetes".
+  s = s.replaceAllMapped(
+    RegExp(
+      r'(?<!(treatment|management|therapy|control) (of|in) (\w+ )?)\b(patients?|adults?|people|individuals|those|children|and older) '
+      r'with (established |known |underlying )?(type[ -]*\w+ )?(diabetes( mellitus)?|hypertension)',
+      caseSensitive: false,
+    ),
+    (m) => 'with${m[7]!.substring(0, 4)}',
+  );
   // Another illness, with nothing to do with sugar.
   s = not(s, r'\bdiabetes insipidus', 'insipidus');
   // "Hypoglycemic agent" is for high sugar, a hypoglycemic reaction is sugar that is too low.
@@ -209,58 +208,101 @@ String _findable(String use) {
   );
 }
 
+final _does = RegExp(
+  r'\b(indicated|treat(s|ment|ing)?|relie(f|ves?|ving)|prevent(s|ion|ing)?|prophylaxis|management of|controls?|(to )?lowers?|'
+  r'reduc(es?|tion|ing)|improves?|used for|helps)\b',
+  caseSensitive: false,
+);
+
+/// Sentences about who must take care, what can go wrong or how an illness is recognised, and not about what is treated.
+final _aside = RegExp(
+  r"not (been|be|for|use|indicated|recommended|known)|stop use|ask a doctor|see a doctor|limitations?|potential|monitor|appear|reported|"
+  r"at least|symptoms? (include|are|of the following)|characteri[sz]ed|diagnos|criteria|caution|contraindicated|adverse|side effect|"
+  r"comprehensive cardiovascular|superimposed on|may cause|can cause|discontinu|failed|unless|should not|do not",
+  caseSensitive: false,
+);
+
+/// Between "treatment of" and the symptom, these make the symptom a circumstance: "in patients with", "in the presence of".
+final _circumstance = RegExp(
+  r'(?<!(treatment|management|therapy|relief) of )(?<!(treatment|management) of (adult|pediatric) )\b(patients|adults|people|children|those|women|men) '
+  r'(\w+ )?(with|who)\b|\bpresence of|\brisk|\bassociated with|\baccompanied|\bresulting from|\bsecondary to|\bfollowing\b|'
+  r'(?<!\b(aches?|pains?|aches and pains) )\b(due to|caused by)|\bincluding\b.*\bmanagement|\bfactors?\b|\bsuch as excess|\bhistory of|\bmay occur in|\buncontrolled $',
+  caseSensitive: false,
+);
+
+/// Whether a label's [sentence] says that the medicine is for one of these [words].
+bool isFor(String sentence, RegExp words) {
+  if (_aside.hasMatch(sentence)) return false;
+  sentence = findable(sentence);
+  for (final m in words.allMatches(sentence)) {
+    final before = sentence.substring(m.start > 260 ? m.start - 260 : 0, m.start);
+    final does = _does.allMatches(before).lastOrNull;
+    if (does != null && !_circumstance.hasMatch(before.substring(does.start))) return true;
+  }
+  return false;
+}
+
 String _key(Iterable<String> ingredients) => (ingredients.toList()..sort()).join('|');
 
-/// One entry for each approved use and guide that fits a medicine in the list: what to find, and the medicine to open.
-List<Map<String, dynamic>> usesFor(List<String> names) {
-  final byKey = <String, List<String>>{};
-  for (final n in names) {
-    final made = ingredientsOf(n).keys.map(plainIngredient).toSet();
-    if (made.isNotEmpty) (byKey[_key(made)] ??= []).add(n);
+/// The medicines in the list, by their ingredients.
+class ByIngredients {
+  final names = <String, List<String>>{};
+  final _banned = <String, bool>{};
+
+  ByIngredients(List<String> list) {
+    for (final n in list) {
+      final made = ingredientsOf(n).keys.map(plainIngredient).toSet();
+      if (made.isNotEmpty) (names[_key(made)] ??= []).add(n);
+    }
   }
-  final banned = <String, bool>{};
+
   bool limited(String n) => regAlerts(Medicine(id: 'x', salt: n, form: formInName(n))).isNotEmpty;
-  bool allowed(String n) => !(banned[n] ??= regAlerts(Medicine(id: 'x', salt: n, form: formInName(n))).any((a) => a.blocks));
-  // The same way of giving it, because eye drops and tablets of one medicine are for different problems.
+  bool _allowed(String n) => !(_banned[n] ??= regAlerts(Medicine(id: 'x', salt: n, form: formInName(n))).any((a) => a.blocks));
+
+  /// Those given the same way, because eye drops and tablets of one medicine are for different problems. Not the banned ones.
   List<String> fit(String key, List<String> routes) {
     final all = [
-      for (final n in byKey[key] ?? const <String>[])
+      for (final n in names[key] ?? const <String>[])
         if (routes.isEmpty || routesFor(n).any(routes.contains)) n,
     ];
     if (routes.isEmpty) {
       // The list does not say how it is given. It is taken as a tablet, or an injection, and not as eye drops or a cream,
       // unless there is only one way to give it.
-      bool by(String n, String route) => routesFor(n).contains(route);
       for (final route in ['ORAL', 'INTRAVENOUS']) {
-        if (all.any((n) => by(n, route))) return all.where((n) => by(n, route) && allowed(n)).toList();
+        final by = all.where((n) => routesFor(n).contains(route));
+        if (by.isNotEmpty) return by.where(_allowed).toList();
       }
       if ({for (final n in all) routesFor(n).join()}.length > 1) return const [];
     }
-    return all.where(allowed).toList();
+    return all.where(_allowed).toList();
   }
+}
 
+/// One entry for each approved use and guide that fits a medicine in the list: what to find, and the medicine to open.
+List<Map<String, dynamic>> usesFor(List<String> names) {
+  final list = ByIngredients(names);
   return [
     for (final a in approvals)
-      if (fit(_key(a.made), routesFor(a.name)) case final found when found.isNotEmpty)
+      if (list.fit(_key(a.made), routesFor(a.name)) case final found when found.isNotEmpty)
         {
-          'find': _findable(a.use), 'use': a.use, 'key': _key(a.made), 'mixed': a.made.length > 1, 'guide': false, //
+          'find': findable(a.use), 'use': a.use, 'key': _key(a.made), 'mixed': a.made.length > 1, 'guide': false, //
           'name': found.first,
-          'limited': limited(found.first),
+          'limited': list.limited(found.first),
           'same': found.length,
           'made': a.name,
           'date': a.date,
           'url': a.url,
         },
-    for (final MapEntry(:key, value: list) in byKey.entries)
+    for (final MapEntry(:key, value: same) in list.names.entries)
       if (!key.contains('|'))
-        for (final g in guidesFor(Medicine(id: 'x', salt: list.first)).take(1))
-          if (fit(key, const ['ORAL']) case final found when found.isNotEmpty)
+        for (final g in guidesFor(Medicine(id: 'x', salt: same.first)).take(1))
+          if (list.fit(key, const ['ORAL']) case final found when found.isNotEmpty)
             {
-              'find': _findable('${g.benefit} ${[for (final d in g.doses) d.use].join('. ')}'), 'use': g.benefit, 'key': key, //
+              'find': findable('${g.benefit} ${[for (final d in g.doses) d.use].join('. ')}'), 'use': g.benefit, 'key': key, //
               'mixed': false,
               'guide': true,
               'name': found.first,
-              'limited': limited(found.first),
+              'limited': list.limited(found.first),
               'same': found.length,
               'made': g.name,
               'date': '',
